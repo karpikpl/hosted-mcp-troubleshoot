@@ -28,6 +28,9 @@ For authentication, add "headers": {"Authorization": "Bearer <access-token>"}.
 Requests with authentication headers require HTTPS.
 Connection tests use the configured model. Add "test_prompt_agent": false for direct-only checks.
 
+For setup, authentication options, and examples, see the README:
+https://github.com/karpikpl/hosted-mcp-troubleshoot#readme
+
 No diagnostics were run.
 """
 
