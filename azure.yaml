@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+name: hosted-mcp-diagnostic-agent
+requiredVersions:
+  extensions:
+    azure.ai.agents: ">=1.0.0-beta.4"
+services:
+  ai-project:
+    host: azure.ai.project
+  mcp-diagnostic-agent:
+    host: azure.ai.agent
+    project: .
+    language: python
+    env:
+      PYTHONNOUSERSITE: "1"
+      HOST: "0.0.0.0"
+      AZURE_AI_PROJECT_ENDPOINT: ${AZURE_AI_PROJECT_ENDPOINT}
+    codeConfiguration:
+      runtime: python_3_13
+      entryPoint: main.py
+    uses:
+      - ai-project
+    kind: hosted
+    name: mcp-diagnostic-agent
+    displayName: MCP Diagnostic Agent
+    description: Model-free MCP protocol and header-based authentication diagnostics for one server.
+    protocols:
+      - protocol: invocations
+        version: 2.0.0
+    container:
+      resources:
+        cpu: "0.5"
+        memory: 1Gi
+infra:
+  provider: microsoft.foundry

@@ -1,0 +1,10 @@
+.venv
+.git
+.azure
+.env
+.env.*
+tests
+.pytest_cache
+.ruff_cache
+**/__pycache__
+request.json

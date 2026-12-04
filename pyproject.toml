@@ -1,0 +1,34 @@
+[project]
+name = "hosted-mcp-diagnostic-agent"
+version = "0.1.0"
+description = "Model-free MCP diagnostics inside a Microsoft Foundry hosted agent."
+requires-python = ">=3.12"
+dependencies = [
+    "azure-ai-agentserver-invocations==1.1.0",
+    "azure-ai-projects>=2,<3",
+    "azure-identity>=1.25,<2",
+    "httpx>=0.28.1,<1",
+    "mcp>=1.26,<2",
+    "pydantic>=2.11,<3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3,<10",
+    "pytest-asyncio>=1,<2",
+    "ruff>=0.11,<1",
+    "trustme>=1.2,<2",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]

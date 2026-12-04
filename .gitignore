@@ -1,0 +1,10 @@
+.venv/
+.env
+.env.*
+!.env.example
+.azure/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+request.json
