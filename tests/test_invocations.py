@@ -2,6 +2,7 @@ import asyncio
 import json
 
 import httpx
+import pytest
 from starlette.requests import Request
 
 from main import app, handle_invoke
@@ -62,6 +63,64 @@ async def test_validation_does_not_echo_input_secrets():
         )
     assert response.status_code == 400
     assert "super-private-password" not in response.text
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "hi",
+        "",
+        '{"url": "https://example.com", "headers": {"Authorization": "private-input"',
+        '"private-input"',
+        "[]",
+        "https://invalid URL/private-input",
+    ],
+)
+async def test_non_request_input_returns_help_without_running_diagnostics(monkeypatch, content):
+    async def unexpected(*args, **kwargs):
+        pytest.fail("Usage input must not run diagnostics or create a prompt agent")
+
+    monkeypatch.setattr("main.run_diagnostics", unexpected)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://agent"
+    ) as client:
+        response = await client.post("/invocations", content=content)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    assert "project_connection_id" in response.text
+    assert "https://learn.microsoft.com/api/mcp" in response.text
+    assert "No diagnostics were run." in response.text
+    assert "private-input" not in response.text
+
+
+async def test_non_json_input_returns_streaming_help_when_requested():
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://agent"
+    ) as client:
+        response = await client.post(
+            "/invocations", content="hi", headers={"Accept": "text/event-stream"}
+        )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert "event: report" in response.text
+    payload = next(line[6:] for line in response.text.splitlines() if line.startswith("data: "))
+    assert json.loads(payload)["status"] == "help"
+    assert "No diagnostics were run." in json.loads(payload)["message"]
+
+
+async def test_invalid_nested_diagnostic_object_still_returns_bad_request():
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://agent"
+    ) as client:
+        response = await client.post(
+            "/invocations",
+            json={
+                "url": "https://example.com/mcp",
+                "allow_tool_calls": True,
+                "tool_calls": [None],
+            },
+        )
+    assert response.status_code == 400
 
 
 async def test_plain_url_and_sse_report(serve_app):

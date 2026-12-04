@@ -286,8 +286,15 @@ HTTP+SSE servers. There is no automatic transport fallback.
 
 ## Output
 
-A valid invocation returns HTTP 200, even when an MCP check fails. Invalid input
-returns HTTP 400. The report contains:
+A valid invocation returns HTTP 200, even when an MCP check fails. Greetings,
+empty input, malformed JSON, non-object JSON, and invalid plain-URL input return
+a usage message with HTTP 200 so the playground can display help instead of a
+generic invocation error. No diagnostics, model calls, or temporary resources
+are started for these inputs. Streaming clients receive a `report` event with
+`status: "help"` and the message; other clients receive plain text.
+
+JSON diagnostic objects that fail schema validation, oversized requests, and
+invalid UTF-8 still return HTTP 400. Diagnostic reports contain:
 
 | Field | Contents |
 |---|---|

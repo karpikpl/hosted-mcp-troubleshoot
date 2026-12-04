@@ -7,7 +7,7 @@ import os
 from azure.ai.agentserver.invocations import InvocationAgentServerHost
 from pydantic import ValidationError
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response, StreamingResponse
+from starlette.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
 
 from diagnostic_agent.models import DiagnosticRequest
 from diagnostic_agent.runner import run_diagnostics
@@ -15,18 +15,42 @@ from diagnostic_agent.runner import run_diagnostics
 # The report captures protocol traffic without installing global HTTP instrumentation.
 app = InvocationAgentServerHost(configure_observability=None, access_log=None)
 MAX_BODY_BYTES = 65_536
+USAGE_MESSAGE = """Send a JSON diagnostic request, or paste one MCP server URL.
+This agent tests MCP servers; it does not interpret chat messages.
+
+Public MCP server:
+{"url": "https://learn.microsoft.com/api/mcp"}
+
+Foundry tool connection:
+{"project_connection_id": "<connection-name>"}
+
+For authentication, add "headers": {"Authorization": "Bearer <access-token>"}.
+Requests with authentication headers require HTTPS.
+Connection tests use the configured model. Add "test_prompt_agent": false for direct-only checks.
+
+No diagnostics were run.
+"""
 
 
-async def parse_request(request: Request) -> DiagnosticRequest:
+async def parse_request(request: Request) -> DiagnosticRequest | None:
     body = bytearray()
     async for chunk in request.stream():
         body.extend(chunk)
         if len(body) > MAX_BODY_BYTES:
             raise ValueError("Request body exceeds 64 KiB.")
     text = body.decode("utf-8").strip()
-    if text.startswith(("http://", "https://")):
-        return DiagnosticRequest(url=text)
-    return DiagnosticRequest.model_validate_json(text)
+    plain_url = text.startswith(("http://", "https://"))
+    try:
+        if plain_url:
+            return DiagnosticRequest(url=text)
+        return DiagnosticRequest.model_validate_json(text)
+    except ValidationError as exc:
+        if plain_url or any(
+            not error["loc"] and error["type"] in {"json_invalid", "model_type"}
+            for error in exc.errors(include_input=False, include_context=False)
+        ):
+            return None
+        raise
 
 
 @app.invoke_handler
@@ -54,6 +78,20 @@ async def handle_invoke(request: Request) -> Response:
             },
             status_code=400,
         )
+
+    if spec is None:
+        if "text/event-stream" in request.headers.get("accept", ""):
+
+            async def help_event():
+                payload = json.dumps({"status": "help", "message": USAGE_MESSAGE})
+                yield f"event: report\ndata: {payload}\n\n"
+
+            return StreamingResponse(
+                help_event(),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+        return PlainTextResponse(USAGE_MESSAGE)
 
     async def build():
         return (
