@@ -290,8 +290,11 @@ A valid invocation returns HTTP 200, even when an MCP check fails. Greetings,
 empty input, malformed JSON, non-object JSON, and invalid plain-URL input return
 a usage message with HTTP 200 so the playground can display help instead of a
 generic invocation error. No diagnostics, model calls, or temporary resources
-are started for these inputs. Streaming clients receive a `report` event with
-`status: "help"` and the message; other clients receive plain text.
+are started for these inputs. Help defaults to an SSE `report` event with
+`status: "help"`, `message`, and a matching `delta` text field. JSON-encoding the
+text preserves Markdown paragraphs and code blocks in the Foundry playground,
+which otherwise treats plain-text paragraph breaks as SSE event separators.
+Send `Accept: text/plain` to receive the raw Markdown instead.
 
 JSON diagnostic objects that fail schema validation, oversized requests, and
 invalid UTF-8 still return HTTP 400. Diagnostic reports contain:

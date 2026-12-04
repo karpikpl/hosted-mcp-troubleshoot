@@ -104,18 +104,22 @@ async def handle_invoke(request: Request) -> Response:
         )
 
     if spec is None:
-        if "text/event-stream" in request.headers.get("accept", ""):
+        accept = request.headers.get("accept", "")
+        if "text/plain" in accept and "text/event-stream" not in accept:
+            return PlainTextResponse(USAGE_MESSAGE)
 
-            async def help_event():
-                payload = json.dumps({"status": "help", "message": USAGE_MESSAGE})
-                yield f"event: report\ndata: {payload}\n\n"
-
-            return StreamingResponse(
-                help_event(),
-                media_type="text/event-stream",
-                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        async def help_event():
+            # JSON-encoded deltas preserve paragraph breaks in the playground's SSE parser.
+            payload = json.dumps(
+                {"status": "help", "message": USAGE_MESSAGE, "delta": USAGE_MESSAGE}
             )
-        return PlainTextResponse(USAGE_MESSAGE)
+            yield f"event: report\ndata: {payload}\n\n"
+
+        return StreamingResponse(
+            help_event(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     async def build():
         return (

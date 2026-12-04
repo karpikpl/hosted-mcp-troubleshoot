@@ -94,7 +94,9 @@ async def test_non_request_input_returns_help_without_running_diagnostics(monkey
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://agent"
     ) as client:
-        response = await client.post("/invocations", content=content)
+        response = await client.post(
+            "/invocations", content=content, headers={"Accept": "text/plain"}
+        )
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/plain")
     assert "project_connection_id" in response.text
@@ -104,20 +106,29 @@ async def test_non_request_input_returns_help_without_running_diagnostics(monkey
     assert "private-input" not in response.text
 
 
-async def test_non_json_input_returns_streaming_help_when_requested():
+@pytest.mark.parametrize(
+    "accept", [None, "application/json", "text/event-stream", "text/plain, text/event-stream"]
+)
+async def test_non_json_input_returns_playground_compatible_streaming_help(monkeypatch, accept):
+    async def unexpected(*args, **kwargs):
+        pytest.fail("Usage input must not run diagnostics or create a prompt agent")
+
+    monkeypatch.setattr("main.run_diagnostics", unexpected)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://agent"
     ) as client:
         response = await client.post(
-            "/invocations", content="hi", headers={"Accept": "text/event-stream"}
+            "/invocations", content="hi", headers={"Accept": accept} if accept else None
         )
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
     assert "event: report" in response.text
     payload = next(line[6:] for line in response.text.splitlines() if line.startswith("data: "))
-    assert json.loads(payload)["status"] == "help"
-    assert "No diagnostics were run." in json.loads(payload)["message"]
-    assert_formatted_usage(json.loads(payload)["message"])
+    help_event = json.loads(payload)
+    assert help_event["status"] == "help"
+    assert "No diagnostics were run." in help_event["message"]
+    assert help_event["delta"] == help_event["message"]
+    assert_formatted_usage(help_event["delta"])
 
 
 async def test_invalid_nested_diagnostic_object_still_returns_bad_request():
