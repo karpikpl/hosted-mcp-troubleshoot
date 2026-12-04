@@ -15,23 +15,44 @@ from diagnostic_agent.runner import run_diagnostics
 # The report captures protocol traffic without installing global HTTP instrumentation.
 app = InvocationAgentServerHost(configure_observability=None, access_log=None)
 MAX_BODY_BYTES = 65_536
-USAGE_MESSAGE = """Send a JSON diagnostic request, or paste one MCP server URL.
-This agent tests MCP servers; it does not interpret chat messages.
+USAGE_MESSAGE = """## MCP diagnostics
 
-Public MCP server:
-{"url": "https://learn.microsoft.com/api/mcp"}
+Send a JSON diagnostic request, or paste one MCP server URL.
 
-Foundry tool connection:
-{"project_connection_id": "<connection-name>"}
+### Public MCP server
 
-For authentication, add "headers": {"Authorization": "Bearer <access-token>"}.
-Requests with authentication headers require HTTPS.
-Connection tests use the configured model. Add "test_prompt_agent": false for direct-only checks.
+```json
+{
+  "url": "https://learn.microsoft.com/api/mcp"
+}
+```
 
-For setup, authentication options, and examples, see the README:
-https://github.com/karpikpl/hosted-mcp-troubleshoot#readme
+### Foundry tool connection
 
-No diagnostics were run.
+```json
+{
+  "project_connection_id": "your-connection-name"
+}
+```
+
+### Authentication headers
+
+```json
+{
+  "url": "https://your-server.example.com/mcp",
+  "headers": {
+    "Authorization": "Bearer YOUR_ACCESS_TOKEN"
+  }
+}
+```
+
+- Authentication headers require HTTPS.
+- Connection tests use the configured model.
+  Set `test_prompt_agent` to `false` for direct-only checks.
+- No diagnostics were run.
+
+See the [README](https://github.com/karpikpl/hosted-mcp-troubleshoot#readme)
+for setup, authentication options, and more examples.
 """
 
 

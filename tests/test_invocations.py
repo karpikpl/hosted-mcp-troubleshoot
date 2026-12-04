@@ -1,11 +1,21 @@
 import asyncio
 import json
+import re
 
 import httpx
 import pytest
 from starlette.requests import Request
 
+from diagnostic_agent.models import DiagnosticRequest
 from main import app, handle_invoke
+
+
+def assert_formatted_usage(message):
+    examples = re.findall(r"```json\n(.*?)\n```", message, re.DOTALL)
+    assert len(examples) == 3
+    for example in examples:
+        DiagnosticRequest.model_validate_json(example)
+    assert "[README](https://github.com/karpikpl/hosted-mcp-troubleshoot#readme)" in message
 
 
 async def test_invocation_returns_report_and_correlation_ids(serve_app):
@@ -89,7 +99,7 @@ async def test_non_request_input_returns_help_without_running_diagnostics(monkey
     assert response.headers["content-type"].startswith("text/plain")
     assert "project_connection_id" in response.text
     assert "https://learn.microsoft.com/api/mcp" in response.text
-    assert "https://github.com/karpikpl/hosted-mcp-troubleshoot#readme" in response.text
+    assert_formatted_usage(response.text)
     assert "No diagnostics were run." in response.text
     assert "private-input" not in response.text
 
@@ -107,10 +117,7 @@ async def test_non_json_input_returns_streaming_help_when_requested():
     payload = next(line[6:] for line in response.text.splitlines() if line.startswith("data: "))
     assert json.loads(payload)["status"] == "help"
     assert "No diagnostics were run." in json.loads(payload)["message"]
-    assert (
-        "https://github.com/karpikpl/hosted-mcp-troubleshoot#readme"
-        in json.loads(payload)["message"]
-    )
+    assert_formatted_usage(json.loads(payload)["message"])
 
 
 async def test_invalid_nested_diagnostic_object_still_returns_bad_request():
