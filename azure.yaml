@@ -14,6 +14,7 @@ services:
       PYTHONNOUSERSITE: "1"
       HOST: "0.0.0.0"
       AZURE_AI_PROJECT_ENDPOINT: ${AZURE_AI_PROJECT_ENDPOINT}
+      FOUNDRY_DIAGNOSTIC_MODEL: ${FOUNDRY_DIAGNOSTIC_MODEL}
     codeConfiguration:
       runtime: python_3_13
       entryPoint: main.py
@@ -22,7 +23,7 @@ services:
     kind: hosted
     name: mcp-diagnostic-agent
     displayName: MCP Diagnostic Agent
-    description: Model-free MCP protocol and header-based authentication diagnostics for one server.
+    description: Direct and native Foundry prompt-agent MCP diagnostics for one server.
     protocols:
       - protocol: invocations
         version: 2.0.0

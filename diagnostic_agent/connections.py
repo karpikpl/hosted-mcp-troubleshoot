@@ -83,7 +83,7 @@ def origin(url: str) -> tuple[str, str | None, int | None]:
     return parsed.scheme, parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
 
 
-async def resolve_connection(spec: DiagnosticRequest) -> tuple[DiagnosticRequest, dict[str, Any]]:
+def configured_project_endpoint() -> str:
     project_endpoint = (
         (
             os.environ.get("FOUNDRY_PROJECT_ENDPOINT")
@@ -112,6 +112,34 @@ async def resolve_connection(spec: DiagnosticRequest) -> tuple[DiagnosticRequest
             "project_endpoint_invalid",
             "Use an HTTPS Foundry project endpoint ending in /api/projects/<project>.",
         )
+    return project_endpoint
+
+
+def connection_target(spec: DiagnosticRequest, connection) -> str:
+    if connection.type not in CONNECTION_TYPES:
+        raise ProbeFailure(
+            "connection_type_unsupported",
+            f"Connection type {connection.type!r} is not a stored MCP tool connection.",
+        )
+    target = connection.target if connection.target not in {"", "_", None} else None
+    if target:
+        DiagnosticRequest.validate_url(target)
+    if spec.url and target and origin(spec.url) != origin(target):
+        raise ProbeFailure(
+            "connection_target_mismatch",
+            "The supplied URL must have the same origin as the stored connection target.",
+        )
+    url = spec.url or target
+    if not url:
+        raise ProbeFailure(
+            "connection_target_missing",
+            "This connection has no target URL. Supply url alongside project_connection_id.",
+        )
+    return url
+
+
+async def resolve_connection(spec: DiagnosticRequest) -> tuple[DiagnosticRequest, dict[str, Any]]:
+    project_endpoint = configured_project_endpoint()
     name = connection_name(spec.project_connection_id or "", project_endpoint)
     requesting_secrets = False
     try:
@@ -157,25 +185,7 @@ async def resolve_connection(spec: DiagnosticRequest) -> tuple[DiagnosticRequest
             hint,
         ) from exc
 
-    if connection.type not in CONNECTION_TYPES:
-        raise ProbeFailure(
-            "connection_type_unsupported",
-            f"Connection type {connection.type!r} is not a stored MCP tool connection.",
-        )
-    target = connection.target if connection.target not in {"", "_", None} else None
-    if target:
-        DiagnosticRequest.validate_url(target)
-    if spec.url and target and origin(spec.url) != origin(target):
-        raise ProbeFailure(
-            "connection_target_mismatch",
-            "The supplied URL must have the same origin as the stored connection target.",
-        )
-    url = spec.url or target
-    if not url:
-        raise ProbeFailure(
-            "connection_target_missing",
-            "This connection has no target URL. Supply url alongside project_connection_id.",
-        )
+    url = connection_target(spec, connection)
     headers = {}
     for header, value in stored_headers(connection, spec.connection_key_header).items():
         if header.lower() in headers:

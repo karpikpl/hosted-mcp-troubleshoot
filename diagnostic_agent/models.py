@@ -42,6 +42,8 @@ class DiagnosticRequest(StrictModel):
     max_pages: int = Field(default=3, ge=1, le=10)
     max_tools: int = Field(default=100, ge=1, le=500)
     allow_tool_calls: bool = False
+    test_prompt_agent: bool = True
+    prompt_agent_model: str | None = Field(default=None, min_length=1, max_length=512)
     stream: bool = False
 
     @field_validator("url")
@@ -74,6 +76,10 @@ class DiagnosticRequest(StrictModel):
     def validate_auth(self) -> DiagnosticRequest:
         if not self.url and not self.project_connection_id:
             raise ValueError("Provide url or project_connection_id.")
+        if self.prompt_agent_model and (
+            not self.project_connection_id or not self.test_prompt_agent
+        ):
+            raise ValueError("prompt_agent_model requires a connection and test_prompt_agent=true.")
         if self.connection_key_header:
             if not self.project_connection_id:
                 raise ValueError("connection_key_header requires project_connection_id.")

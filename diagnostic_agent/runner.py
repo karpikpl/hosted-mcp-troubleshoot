@@ -17,6 +17,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from diagnostic_agent.connections import resolve_connection
 from diagnostic_agent.models import DiagnosticRequest, ProbeResult, Report
+from diagnostic_agent.prompt_agent import run_prompt_diagnostics
 from diagnostic_agent.transport import (
     MCPTransport,
     ProbeFailure,
@@ -42,6 +43,27 @@ async def open_transport(spec: DiagnosticRequest, client: httpx.AsyncClient):
 
 
 async def run_diagnostics(
+    spec: DiagnosticRequest, *, session_id: str | None = None, invocation_id: str | None = None
+) -> Report:
+    started = time.perf_counter()
+    report = await run_direct_diagnostics(spec, session_id=session_id, invocation_id=invocation_id)
+    if spec.project_connection_id and spec.test_prompt_agent:
+        for item in report.results:
+            if item.evidence.get("code") == "connection_auth_unsupported":
+                item.status = "skip"
+                item.findings = ["Direct stored-header testing cannot exercise this auth type."]
+        native_results = await run_prompt_diagnostics(
+            spec, budget_sec=spec.endpoint_timeout_sec - (time.perf_counter() - started)
+        )
+        if not report.endpoint and native_results:
+            report.endpoint = native_results[0].evidence.get("effective_url", "")
+        report.results.extend(native_results)
+    report.status = "fail" if any(item.status == "fail" for item in report.results) else "pass"
+    report.elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+    return report
+
+
+async def run_direct_diagnostics(
     spec: DiagnosticRequest, *, session_id: str | None = None, invocation_id: str | None = None
 ) -> Report:
     started = time.perf_counter()

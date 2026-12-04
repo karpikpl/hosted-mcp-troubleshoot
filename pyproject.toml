@@ -1,13 +1,14 @@
 [project]
 name = "hosted-mcp-diagnostic-agent"
 version = "0.1.0"
-description = "Model-free MCP diagnostics inside a Microsoft Foundry hosted agent."
+description = "Direct and Foundry prompt-agent MCP diagnostics inside a hosted agent."
 requires-python = ">=3.12"
 dependencies = [
     "azure-ai-agentserver-invocations==1.1.0",
     "azure-ai-projects>=2,<3",
     "azure-identity>=1.25,<2",
     "httpx>=0.28.1,<1",
+    "httpx-sse>=0.4,<1",
     "mcp>=1.26,<2",
     "pydantic>=2.11,<3",
 ]

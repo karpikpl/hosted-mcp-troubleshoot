@@ -777,6 +777,7 @@ dependencies = [
     { name = "azure-ai-projects" },
     { name = "azure-identity" },
     { name = "httpx" },
+    { name = "httpx-sse" },
     { name = "mcp" },
     { name = "pydantic" },
 ]
@@ -795,6 +796,7 @@ requires-dist = [
     { name = "azure-ai-projects", specifier = ">=2,<3" },
     { name = "azure-identity", specifier = ">=1.25,<2" },
     { name = "httpx", specifier = ">=0.28.1,<1" },
+    { name = "httpx-sse", specifier = ">=0.4,<1" },
     { name = "mcp", specifier = ">=1.26,<2" },
     { name = "pydantic", specifier = ">=2.11,<3" },
 ]

@@ -62,6 +62,9 @@ def foundry(monkeypatch):
     client_factory = MagicMock(return_value=client)
     monkeypatch.setattr("diagnostic_agent.connections.DefaultAzureCredential", credential_factory)
     monkeypatch.setattr("diagnostic_agent.connections.AIProjectClient", client_factory)
+    monkeypatch.setattr(
+        "diagnostic_agent.runner.run_prompt_diagnostics", AsyncMock(return_value=[])
+    )
     return SimpleNamespace(
         get=client.connections.get,
         client_factory=client_factory,
@@ -135,7 +138,9 @@ async def test_no_auth_connection(foundry):
 @pytest.mark.parametrize("auth", ["AAD", "OAuth2", "AgenticIdentityToken_Preview"])
 async def test_foundry_managed_auth_does_not_impersonate_agent_identity(foundry, auth):
     foundry.get.return_value = connection(credentials={"type": auth})
-    report = await run_diagnostics(DiagnosticRequest(project_connection_id="my-mcp"))
+    report = await run_diagnostics(
+        DiagnosticRequest(project_connection_id="my-mcp", test_prompt_agent=False)
+    )
     assert report.status == "fail"
     assert probe(report, "foundry_connection").evidence["code"] == "connection_auth_unsupported"
     assert report.messages == []
@@ -152,7 +157,9 @@ async def test_foundry_managed_auth_does_not_impersonate_agent_identity(foundry,
 )
 async def test_invalid_stored_connection_is_reported(foundry, changes, code):
     foundry.get.return_value = connection(**changes)
-    report = await run_diagnostics(DiagnosticRequest(project_connection_id="my-mcp"))
+    report = await run_diagnostics(
+        DiagnosticRequest(project_connection_id="my-mcp", test_prompt_agent=False)
+    )
     assert probe(report, "foundry_connection").evidence["code"] == code
     assert report.messages == []
 
@@ -322,7 +329,9 @@ async def test_real_projects_sdk_retrieves_connection_and_connects_to_mcp(
     monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "ca.pem"))
     async with serve_app(dispatch, tls=True) as base:
         monkeypatch.setenv("AZURE_AI_PROJECT_ENDPOINT", base + "/api/projects/local-project")
-        report = await run_diagnostics(DiagnosticRequest(project_connection_id="my-mcp"))
+        report = await run_diagnostics(
+            DiagnosticRequest(project_connection_id="my-mcp", test_prompt_agent=False)
+        )
     assert report.status == "pass", report.model_dump_json()
     assert [request["method"] for request in project_requests] == ["GET", "POST"]
     for request in project_requests:
