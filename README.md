@@ -52,6 +52,12 @@ rejected. Tokens for invoking Foundry and tokens for the MCP server are separate
 
 ### Stored Foundry tool connections
 
+**Prerequisite:** The identity reading the connection must have a role assignment
+on the Foundry project that grants connection-read access. For hosted tests,
+this is the **hosted agent's runtime identity**, not the user invoking the agent.
+This is required even when the MCP server itself is anonymous.
+See [Required role assignment](#required-role-assignment).
+
 Reference a connection in the diagnostic agent's configured Foundry project:
 
 ```json
@@ -106,19 +112,69 @@ environment to `https://<account>.services.ai.azure.com/api/projects/<project>`;
 `FOUNDRY_PROJECT_ENDPOINT` takes precedence. The included `azure.yaml` passes
 `AZURE_AI_PROJECT_ENDPOINT` to the hosted agent.
 
-For local checks, run `az login` and export the project endpoint before starting
-the agent. In Foundry, the hosted agent's Azure identity needs `connections/read`
-permission, plus `connections/listSecrets/action` for stored key-based
-credentials. A permission failure is returned as a `foundry_connection`
-diagnostic; the agent does not modify RBAC.
-The built-in **Foundry User** role grants both permissions when assigned at the
-project scope, but also grants broader project data access. Use an existing
-custom role if narrower access is required.
-
 Connections are read on each invocation. This checks stored credentials and
 direct MCP behavior, not Foundry's native tool broker, token delegation, or
 connection caching. The Azure identity used to read the connection is **not**
 substituted for the connection's MCP authentication.
+
+#### Connection checks
+
+The agent can diagnose:
+
+- Invalid connection references, IDs pointing to another project, and missing
+  connections, including misspelled names that return not found.
+- Unsupported connection or authentication types, missing credentials or target
+  URLs, malformed URLs, and invalid stored headers.
+- HTTP authentication errors and MCP initialization, ping, discovery, or
+  explicitly requested tool-call failures using the resolved connection.
+
+It does not know the intended URL or header names. A syntactically valid typo,
+such as the wrong endpoint path or API-key header name, may only appear as an
+HTTP/MCP failure; inspect the returned metadata and raw trace to identify it.
+Successful direct MCP checks do not prove that Foundry's managed tool broker or
+OAuth configuration is correct.
+
+#### Required role assignment
+
+Before testing with `project_connection_id`, grant the identity used by
+`DefaultAzureCredential` these Foundry data permissions:
+
+| Connection authentication | Required data actions |
+|---|---|
+| All connections, including anonymous | `Microsoft.CognitiveServices/accounts/AIServices/connections/read` |
+| `CustomKeys` or `ApiKey` | Also `Microsoft.CognitiveServices/accounts/AIServices/connections/listSecrets/action` |
+
+For hosted tests, assign the role to the hosted runtime identity. For local
+tests, run `az login` and ensure your signed-in identity has these permissions;
+also export the project endpoint before starting the agent.
+
+The built-in **Foundry User** role grants both permissions, but also grants
+broader project data access. Assign it at the **project scope**, not the
+subscription scope, or use an existing custom role for narrower access.
+An existing assignment that already grants the required permissions is sufficient.
+
+Run this as an operator allowed to create role assignments on the project.
+Use the runtime identity's **principal/object ID**, not its client/application ID.
+A `PermissionDenied` diagnostic includes the principal ID used for the request.
+
+```bash
+PROJECT_ID='/subscriptions/<subscription>/resourceGroups/<group>/providers/Microsoft.CognitiveServices/accounts/<account>/projects/<project>'
+AGENT_PRINCIPAL_ID='<hosted-runtime-principal-object-id>'
+
+az role assignment create \
+  --assignee-object-id "$AGENT_PRINCIPAL_ID" \
+  --assignee-principal-type ServicePrincipal \
+  --role 'Foundry User' \
+  --scope "$PROJECT_ID"
+```
+
+Allow time for Azure RBAC propagation, then retry. Missing access is returned as
+a `foundry_connection` diagnostic; Foundry can report `PermissionDenied` with
+HTTP 401 as well as 403. Neither deployment nor the diagnostic agent grants
+these permissions automatically.
+
+Testing a direct `url` with optional inline `headers` does **not** require
+Foundry connection-read permissions.
 
 ## Run locally
 
@@ -238,6 +294,10 @@ azd deploy
 
 No MCP credentials are stored in the deployment. Supply headers in each
 invocation or reference a connection the hosted identity can read.
+**Before using `project_connection_id`, complete the
+[required role assignment](#required-role-assignment) for the hosted runtime
+identity.** Deployment alone does not grant connection-read access.
+
 Invoke the deployed agent using Azure CLI authentication:
 
 ```bash
