@@ -18,6 +18,7 @@ RESOURCE_ID = re.compile(
     r"accounts/(?P<account>[^/]+)/projects/(?P<project>[^/]+)/connections/(?P<name>[^/]+)",
     re.IGNORECASE,
 )
+CONNECTION_TYPES = {"CustomKeys", "RemoteTool_Preview", "RemoteTool", "ApiKey"}
 
 
 def connection_name(reference: str, project_endpoint: str) -> str:
@@ -112,6 +113,7 @@ async def resolve_connection(spec: DiagnosticRequest) -> tuple[DiagnosticRequest
             "Use an HTTPS Foundry project endpoint ending in /api/projects/<project>.",
         )
     name = connection_name(spec.project_connection_id or "", project_endpoint)
+    requesting_secrets = False
     try:
         async with (
             DefaultAzureCredential() as credential,
@@ -123,27 +125,39 @@ async def resolve_connection(spec: DiagnosticRequest) -> tuple[DiagnosticRequest
                 read_timeout=spec.timeout_sec,
             ) as client,
         ):
-            connection = await client.connections.get(name=name, include_credentials=True)
-    except ClientAuthenticationError as exc:
-        raise ProbeFailure(
-            "connection_identity_error",
-            "Azure authentication failed. Run az login locally, or configure the hosted "
-            "agent identity and its Foundry connection permissions.",
-        ) from exc
+            connection = await client.connections.get(name=name, include_credentials=False)
+            auth_type = getattr(connection.credentials, "type", None)
+            if connection.type in CONNECTION_TYPES and auth_type in {"CustomKeys", "ApiKey"}:
+                requesting_secrets = True
+                connection = await client.connections.get(name=name, include_credentials=True)
     except HttpResponseError as exc:
+        if isinstance(exc, ClientAuthenticationError) and exc.status_code is None:
+            raise ProbeFailure(
+                "connection_identity_error",
+                "Azure authentication failed. Run az login locally, or configure the hosted "
+                "agent identity and its Foundry connection permissions.",
+            ) from exc
+        permission_hint = (
+            "The agent identity lacks connections/listSecrets/action permission."
+            if requesting_secrets
+            else "The agent identity lacks connections/read permission."
+        )
         hints = {
             401: "Azure identity authentication to the Foundry project failed.",
-            403: "Grant the agent identity permission to read this connection's secrets.",
+            403: permission_hint,
             404: "Check the connection name/ID and the configured Foundry project.",
         }
+        hint = hints.get(
+            exc.status_code, "Foundry connection retrieval failed. Check the error details."
+        )
+        if getattr(exc.error, "code", None) == "PermissionDenied":
+            hint = permission_hint
         raise ProbeFailure(
             f"connection_http_{exc.status_code}",
-            hints.get(
-                exc.status_code, "Foundry connection retrieval failed. Check the error details."
-            ),
+            hint,
         ) from exc
 
-    if connection.type not in {"CustomKeys", "RemoteTool_Preview", "RemoteTool", "ApiKey"}:
+    if connection.type not in CONNECTION_TYPES:
         raise ProbeFailure(
             "connection_type_unsupported",
             f"Connection type {connection.type!r} is not a stored MCP tool connection.",

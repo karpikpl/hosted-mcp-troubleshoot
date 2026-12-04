@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import time
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
 from azure.ai.projects.aio import AIProjectClient
@@ -77,7 +77,10 @@ async def test_resolves_real_sdk_custom_keys_and_connection_target(foundry, refe
     )
     assert resolved.url == "https://mcp.example.com/mcp"
     assert resolved.headers["authorization"].get_secret_value() == "Bearer stored-credential"
-    foundry.get.assert_awaited_once_with(name="my-mcp", include_credentials=True)
+    assert foundry.get.await_args_list == [
+        call(name="my-mcp", include_credentials=False),
+        call(name="my-mcp", include_credentials=True),
+    ]
     assert foundry.client_factory.call_args.kwargs["endpoint"] == PROJECT
     assert foundry.client_factory.call_args.kwargs["credential"] is foundry.credential
     foundry.credential.__aexit__.assert_awaited_once()
@@ -126,6 +129,7 @@ async def test_no_auth_connection(foundry):
     foundry.get.return_value = connection(credentials={"type": "None"})
     resolved, _ = await resolve_connection(DiagnosticRequest(project_connection_id="my-mcp"))
     assert resolved.headers == {}
+    foundry.get.assert_awaited_once_with(name="my-mcp", include_credentials=False)
 
 
 @pytest.mark.parametrize("auth", ["AAD", "OAuth2", "AgenticIdentityToken_Preview"])
@@ -135,6 +139,7 @@ async def test_foundry_managed_auth_does_not_impersonate_agent_identity(foundry,
     assert report.status == "fail"
     assert probe(report, "foundry_connection").evidence["code"] == "connection_auth_unsupported"
     assert report.messages == []
+    foundry.get.assert_awaited_once_with(name="my-mcp", include_credentials=False)
 
 
 @pytest.mark.parametrize(
@@ -215,6 +220,22 @@ async def test_azure_identity_failure_has_actionable_diagnostic(foundry):
     assert evidence["code"] == "connection_identity_error"
     assert "az login" in evidence["hint"]
     assert "No configured Azure identity" in evidence["traceback"]
+
+
+@pytest.mark.parametrize("secret_read", [False, True])
+@pytest.mark.parametrize("status", [401, 403])
+async def test_service_permission_denied_is_not_misclassified_as_identity_error(
+    foundry, secret_read, status
+):
+    error = ClientAuthenticationError(message="PermissionDenied")
+    error.status_code = status
+    error.error = SimpleNamespace(code="PermissionDenied")
+    foundry.get.side_effect = [connection(), error] if secret_read else error
+    report = await run_diagnostics(DiagnosticRequest(project_connection_id="my-mcp"))
+    evidence = probe(report, "foundry_connection").evidence
+    assert evidence["code"] == f"connection_http_{status}"
+    assert ("listSecrets/action" if secret_read else "connections/read") in evidence["hint"]
+    assert len(foundry.get.await_args_list) == (2 if secret_read else 1)
 
 
 async def test_connection_resolution_is_inside_deadline(foundry):
@@ -303,7 +324,7 @@ async def test_real_projects_sdk_retrieves_connection_and_connects_to_mcp(
         monkeypatch.setenv("AZURE_AI_PROJECT_ENDPOINT", base + "/api/projects/local-project")
         report = await run_diagnostics(DiagnosticRequest(project_connection_id="my-mcp"))
     assert report.status == "pass", report.model_dump_json()
-    assert len(project_requests) == 1
-    project_headers = dict(project_requests[0]["headers"])
-    assert project_headers[b"authorization"] == b"Bearer local-project-test-token"
+    assert [request["method"] for request in project_requests] == ["GET", "POST"]
+    for request in project_requests:
+        assert dict(request["headers"])[b"authorization"] == b"Bearer local-project-test-token"
     assert "stored-credential" in report.model_dump_json()

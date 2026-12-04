@@ -64,10 +64,11 @@ The reference can be a connection name or a full ARM resource ID ending in
 `/accounts/<account>/projects/<project>/connections/<name>`. Full IDs must match
 the configured project's account and project.
 
-The agent uses `DefaultAzureCredential` to call the Foundry Projects SDK's
-`connections.get(..., include_credentials=True)`. It loads the target URL and
-stored headers, then connects **directly** to the MCP server. No connection is
-created or changed.
+The agent uses `DefaultAzureCredential` to read connection metadata through the
+Foundry Projects SDK. Only `CustomKeys` and `ApiKey` authentication trigger a
+second `connections.get(..., include_credentials=True)` call. Anonymous
+connections do not require secret-read permission. The agent then connects
+**directly** to the MCP server. No connection is created or changed.
 
 | Stored authentication | Behavior |
 |---|---|
@@ -106,9 +107,13 @@ environment to `https://<account>.services.ai.azure.com/api/projects/<project>`;
 `AZURE_AI_PROJECT_ENDPOINT` to the hosted agent.
 
 For local checks, run `az login` and export the project endpoint before starting
-the agent. In Foundry, the hosted agent's Azure identity must have permission to
-read the connection **and its secrets**. A permission failure is returned as a
-`foundry_connection` diagnostic; the agent does not modify RBAC.
+the agent. In Foundry, the hosted agent's Azure identity needs `connections/read`
+permission, plus `connections/listSecrets/action` for stored key-based
+credentials. A permission failure is returned as a `foundry_connection`
+diagnostic; the agent does not modify RBAC.
+The built-in **Foundry User** role grants both permissions when assigned at the
+project scope, but also grants broader project data access. Use an existing
+custom role if narrower access is required.
 
 Connections are read on each invocation. This checks stored credentials and
 direct MCP behavior, not Foundry's native tool broker, token delegation, or
